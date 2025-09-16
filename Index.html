@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Unique Swipe Dating App</title>
+<style>
+body { margin:0;font-family:Arial,sans-serif;background:#f0f0f0; display:flex; flex-direction:column; align-items:center;}
+header{background:#ff4081;color:white;padding:15px;width:100%;text-align:center;}
+.card-stack{position:relative;width:300px;height:400px;margin-top:20px;}
+.profile-card{position:absolute;width:100%;height:100%;border-radius:15px;box-shadow:0 8px 12px rgba(0,0,0,0.3);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:10px;transition:transform 0.3s ease,opacity 0.3s ease; background:linear-gradient(135deg,#f6d365,#fda085);}
+.profile-card img{width:120px;height:120px;border-radius:50%;object-fit:cover;margin-bottom:10px;border:4px solid #fff;}
+.feedback-icon{position:absolute;font-size:48px;font-weight:bold;opacity:0;pointer-events:none;top:20px;}
+.feedback-like{color:#4CAF50;left:20px;}
+.feedback-dislike{color:#f44336;right:20px;}
+.feedback-super{color:#FFD700;top:150px;left:50%;transform:translateX(-50%);}
+@media(max-width:400px){.card-stack{width:90%;height:350px;}}
+
+/* Simple login/register form */
+form { display:flex; flex-direction:column; width:300px; margin-top:20px;}
+input { padding:10px; margin:5px 0; border-radius:5px; border:1px solid #ccc;}
+button { padding:10px; margin-top:10px; border:none; border-radius:5px; background:#ff4081; color:white; cursor:pointer;}
+button:hover { background:#e73370;}
+</style>
+</head>
+<body>
+
+<header><h1>Swipe Dating App</h1></header>
+
+<!-- Auth Forms -->
+<form id="authForm">
+  <input type="email" id="email" placeholder="Email" required>
+  <input type="password" id="password" placeholder="Password" required>
+  <button type="submit">Register / Login</button>
+</form>
+
+<div class="card-stack" id="cardStack"></div>
+
+<!-- Firebase SDKs -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+
+<script>
+  // Firebase Config
+  const firebaseConfig = {
+    apiKey: "AIzaSyCN_KnK3a3ezqOxrFXWpdBS0mGs4FNudv4",
+    authDomain: "dating-app-ce473.firebaseapp.com",
+    projectId: "dating-app-ce473",
+    storageBucket: "dating-app-ce473.appspot.com",
+    messagingSenderId: "234044846889",
+    appId: "1:234044846889:web:b6bc7df0153f2a4250bd38",
+    measurementId: "G-0JQC44DTWP"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+  const storage = firebase.storage();
+
+  let currentUser = null;
+
+  // Register/Login
+  const authForm = document.getElementById('authForm');
+  authForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+
+    // Try to login first
+    auth.signInWithEmailAndPassword(email, password)
+      .then(res => {
+        currentUser = res.user;
+        loadUsers();
+        authForm.style.display = 'none';
+      })
+      .catch(err => {
+        // If login fails, try register
+        auth.createUserWithEmailAndPassword(email, password)
+          .then(res => {
+            currentUser = res.user;
+            // Save user profile to Firestore
+            db.collection('users').doc(currentUser.uid).set({
+              email: currentUser.email,
+              name: "New User",
+              age: 20,
+              photoURL: "https://i.pravatar.cc/150?img=5",
+              uid: currentUser.uid
+            });
+            loadUsers();
+            authForm.style.display = 'none';
+          })
+          .catch(err2 => alert(err2.message));
+      });
+  });
+
+  // Load users from Firestore
+  function loadUsers() {
+    db.collection('users').get().then(snapshot => {
+      const users = snapshot.docs
+        .map(doc => doc.data())
+        .filter(u => u.uid !== currentUser.uid); // exclude current user
+      renderCards(users);
+    });
+  }
+
+  function renderCards(users) {
+    const stack = document.getElementById('cardStack');
+    stack.innerHTML = '';
+    users.slice().reverse().forEach(u => {
+      const card = document.createElement('div');
+      card.className = 'profile-card';
+      card.style.zIndex = 1;
+      card.innerHTML = <img src="${u.photoURL}"><strong>${u.name}</strong><br>Age:${u.age};
+
+      // Feedback icons
+      const likeIcon = document.createElement('div'); likeIcon.className='feedback-icon feedback-like'; likeIcon.innerText='❤';
+      const dislikeIcon = document.createElement('div'); dislikeIcon.className='feedback-icon feedback-dislike'; dislikeIcon.innerText='💔';
+      const superIcon = document.createElement('div'); superIcon.className='feedback-icon feedback-super'; superIcon.innerText='⭐';
+      card.appendChild(likeIcon); card.appendChild(dislikeIcon); card.appendChild(superIcon);
+
+      // Drag events
+      let offsetX=0, offsetY=0, startX=0, startY=0;
+      card.onpointerdown = function(e){ startX=e.clientX; startY=e.clientY; card.setPointerCapture(e.pointerId);}
+      card.onpointermove = function(e){
+        if(startX===null) return;
+        offsetX=e.clientX-startX; offsetY=e.clientY-startY;
+        card.style.transform = translate(${offsetX}px, ${offsetY}px) rotate(${offsetX/10}deg);
+        likeIcon.style.opacity = offsetX>20?Math.min(offsetX/100,1):0;
+        dislikeIcon.style.opacity = offsetX<-20?Math.min(-offsetX/100,1):0;
+        superIcon.style.opacity = offsetY<-50?Math.min(-offsetY/100,1):0;
+      }
+      card.onpointerup = function(e){
+        let type = '';
+        if(offsetX>150){type='like';}
+        else if(offsetX<-150){type='dislike';}
+        else if(offsetY<-150){type='superlike';}
+        if(type){
+          db.collection('swipes').add({
+            swiperId: currentUser.uid,
+            swipedId: u.uid,
+            type: type,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        }
+        card.remove();
+        startX=startY=offsetX=offsetY=null;
+      }
+
+      stack.appendChild(card);
+    });
+  }
+
+</script>
+</body>
+</html>
